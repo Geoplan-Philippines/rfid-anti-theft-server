@@ -1,17 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { AlarmEvent, Prisma } from '@prisma/client';
 
+import { normalizeEpc } from '../../common/epc/normalize-epc';
 import { env } from '../../core/config/env.config';
 import { PrismaService } from '../../core/database/prisma.service';
 import type { PaginatedResponse } from '../../common/responses/paginated-api.response';
 import { ListAlarmEventsQueryDto } from './dto/list-alarm-events-query.dto';
 import { ReceiveAlarmDto } from './dto/receive-alarm.dto';
 import { CctvCaptureService } from './cctv-capture.service';
+import { IgnoredPrefixMatcher } from '../ignored-prefixes/ignored-prefix.matcher';
 
 const MILLISECONDS_PER_SECOND = 1000;
 const ALARM_LOCK_KEY_PREFIX = 'alarm:';
 
-export type AlarmOutcome = 'ignored_sold' | 'duplicate' | 'alarm_created';
+export type AlarmOutcome = 'ignored_prefix' | 'ignored_sold' | 'duplicate' | 'alarm_created';
 
 export type AlarmReceipt = {
   ok: true;
@@ -33,10 +35,16 @@ export class AlarmsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cctvCapture: CctvCaptureService,
+    private readonly ignoredPrefixMatcher: IgnoredPrefixMatcher,
   ) {}
 
   async receiveAlarm(body: ReceiveAlarmDto): Promise<AlarmReceipt> {
-    const normalizedEpc = this.normalizeEpc(body.epc);
+    const normalizedEpc = normalizeEpc(body.epc);
+
+    if (await this.ignoredPrefixMatcher.isEpcIgnored(normalizedEpc)) {
+      this.logger.debug(`EPC with an ignored prefix scanned: ${normalizedEpc} — ignored`);
+      return { ok: true, outcome: 'ignored_prefix', message: 'EPC prefix is on the ignore list', id: null, captured: false };
+    }
 
     if (await this.isEpcSold(normalizedEpc)) {
       this.logger.debug(`Sold EPC scanned: ${normalizedEpc} — ignored`);
@@ -160,9 +168,5 @@ export class AlarmsService {
         { readerName: { contains: normalizedSearch } },
       ],
     };
-  }
-
-  private normalizeEpc(epc: string) {
-    return epc.replace(/\s/g, '').trim().toUpperCase();
   }
 }

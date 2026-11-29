@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../core/database/prisma.service';
+import { IgnoredPrefixMatcher } from '../ignored-prefixes/ignored-prefix.matcher';
 import { AntiTheftService, type UnsellResult } from './anti-theft.service';
 
 const SOLD_EPC = 'E28069950000AA039398B5EA';
@@ -18,13 +19,20 @@ type UnsellTransactionMock = {
 
 describe('AntiTheftService.checkKnownEpcs', () => {
   const findMany = jest.fn();
+  const findIgnoredEpcs = jest.fn();
   let service: AntiTheftService;
 
   beforeEach(async () => {
     findMany.mockReset();
+    findIgnoredEpcs.mockReset();
+    findIgnoredEpcs.mockResolvedValue(new Set());
     // Only findMany exists, so any write the service tried would throw.
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AntiTheftService, { provide: PrismaService, useValue: { knownEpc: { findMany } } }],
+      providers: [
+        AntiTheftService,
+        { provide: PrismaService, useValue: { knownEpc: { findMany } } },
+        { provide: IgnoredPrefixMatcher, useValue: { findIgnoredEpcs } },
+      ],
     }).compile();
 
     service = module.get(AntiTheftService);
@@ -41,8 +49,8 @@ describe('AntiTheftService.checkKnownEpcs', () => {
     ]);
 
     expect(results).toEqual([
-      { epc: UNSOLD_EPC, sold: false },
-      { epc: SOLD_EPC, sold: true },
+      { epc: UNSOLD_EPC, sold: false, ignored: false },
+      { epc: SOLD_EPC, sold: true, ignored: false },
     ]);
     expect(findMany).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledWith({
@@ -54,7 +62,20 @@ describe('AntiTheftService.checkKnownEpcs', () => {
   it('reports every EPC unsold when none is on the sold list', async () => {
     findMany.mockResolvedValue([]);
 
-    await expect(service.checkKnownEpcs([UNSOLD_EPC])).resolves.toEqual([{ epc: UNSOLD_EPC, sold: false }]);
+    await expect(service.checkKnownEpcs([UNSOLD_EPC])).resolves.toEqual([
+      { epc: UNSOLD_EPC, sold: false, ignored: false },
+    ]);
+  });
+
+  it('marks the EPCs that start with an ignored prefix, asking with normalized EPCs', async () => {
+    findMany.mockResolvedValue([{ epc: SOLD_EPC }]);
+    findIgnoredEpcs.mockResolvedValue(new Set([UNSOLD_EPC]));
+
+    await expect(service.checkKnownEpcs([UNSOLD_EPC.toLowerCase(), SOLD_EPC])).resolves.toEqual([
+      { epc: UNSOLD_EPC, sold: false, ignored: true },
+      { epc: SOLD_EPC, sold: true, ignored: false },
+    ]);
+    expect(findIgnoredEpcs).toHaveBeenCalledWith([UNSOLD_EPC, SOLD_EPC]);
   });
 
   it('rejects an EPC that is only whitespace before querying', async () => {
@@ -66,6 +87,13 @@ describe('AntiTheftService.checkKnownEpcs', () => {
     findMany.mockRejectedValue(new Error('connection lost'));
 
     await expect(service.checkKnownEpcs([SOLD_EPC])).rejects.toThrow('connection lost');
+  });
+
+  it('lets a failure to read the prefixes surface too', async () => {
+    findMany.mockResolvedValue([]);
+    findIgnoredEpcs.mockRejectedValue(new Error('prefixes unavailable'));
+
+    await expect(service.checkKnownEpcs([SOLD_EPC])).rejects.toThrow('prefixes unavailable');
   });
 });
 
@@ -87,7 +115,11 @@ describe('AntiTheftService.unsellEpcs', () => {
     }));
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AntiTheftService, { provide: PrismaService, useValue: { $transaction: transaction } }],
+      providers: [
+        AntiTheftService,
+        { provide: PrismaService, useValue: { $transaction: transaction } },
+        { provide: IgnoredPrefixMatcher, useValue: {} },
+      ],
     }).compile();
 
     service = module.get(AntiTheftService);

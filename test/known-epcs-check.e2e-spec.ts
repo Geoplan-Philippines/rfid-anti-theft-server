@@ -14,7 +14,7 @@ const RATE_LIMIT_PER_MINUTE = 3000;
 type CheckBody = {
   statusCode: number;
   message: string;
-  data: { results: { epc: string; sold: boolean }[] };
+  data: { results: { epc: string; sold: boolean; ignored: boolean }[] };
 };
 
 function resultsOf(response: request.Response): CheckBody['data']['results'] {
@@ -79,8 +79,8 @@ describe('Known EPC check (e2e)', () => {
       message: 'Success',
       data: {
         results: [
-          { epc: soldEpc, sold: true },
-          { epc: otherSoldEpc, sold: true },
+          { epc: soldEpc, sold: true, ignored: false },
+          { epc: otherSoldEpc, sold: true, ignored: false },
         ],
       },
     });
@@ -89,7 +89,7 @@ describe('Known EPC check (e2e)', () => {
   it('answers 200 with sold false for an unsold EPC', async () => {
     const response = await check([unsoldEpc]).expect(200);
 
-    expect(resultsOf(response)).toEqual([{ epc: unsoldEpc, sold: false }]);
+    expect(resultsOf(response)).toEqual([{ epc: unsoldEpc, sold: false, ignored: false }]);
   });
 
   it('answers a mixed batch once per normalized EPC, in first-seen order', async () => {
@@ -98,8 +98,8 @@ describe('Known EPC check (e2e)', () => {
     const response = await check([spacedSold, unsoldEpc.toLowerCase(), soldEpc, unsoldEpc]).expect(200);
 
     expect(resultsOf(response)).toEqual([
-      { epc: soldEpc, sold: true },
-      { epc: unsoldEpc, sold: false },
+      { epc: soldEpc, sold: true, ignored: false },
+      { epc: unsoldEpc, sold: false, ignored: false },
     ]);
   });
 
@@ -120,7 +120,7 @@ describe('Known EPC check (e2e)', () => {
     const response = await check(epcs).expect(200);
 
     expect(resultsOf(response)).toHaveLength(MAX_EPCS);
-    expect(resultsOf(response)[0]).toEqual({ epc: soldEpc, sold: true });
+    expect(resultsOf(response)[0]).toEqual({ epc: soldEpc, sold: true, ignored: false });
   });
 
   it.each([

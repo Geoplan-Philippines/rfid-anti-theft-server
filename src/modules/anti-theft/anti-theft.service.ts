@@ -1,16 +1,19 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { KnownEpc, Prisma } from '@prisma/client';
 
+import { normalizeEpc } from '../../common/epc/normalize-epc';
 import { PrismaService } from '../../core/database/prisma.service';
 import type { PaginatedResponse } from '../../common/responses/paginated-api.response';
 import { CreateKnownEpcDto } from './dto/create-known-epc.dto';
 import { ListKnownEpcsQueryDto } from './dto/list-known-epcs-query.dto';
 import { UpdateKnownEpcDto } from './dto/update-known-epc.dto';
 import { UnsellEpcsDto } from './dto/unsell-epcs.dto';
+import { IgnoredPrefixMatcher } from '../ignored-prefixes/ignored-prefix.matcher';
 
 export type KnownEpcCheckResult = {
   epc: string;
   sold: boolean;
+  ignored: boolean;
 };
 
 export type UnsellResult = {
@@ -27,7 +30,10 @@ export type UnsellResult = {
 
 @Injectable()
 export class AntiTheftService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ignoredPrefixMatcher: IgnoredPrefixMatcher,
+  ) {}
 
   async getKnownEpcs(): Promise<string[]> {
     const rows = await this.prisma.knownEpc.findMany({
@@ -38,16 +44,20 @@ export class AntiTheftService {
     return rows.map((row) => row.epc);
   }
 
-  // Read-only: sold means a known_epcs row exists, the same rule POST /alarms uses. One query, no writes, no capture.
+  // Read-only: sold means a known_epcs row exists and ignored means the EPC starts with an ignored prefix, the same
+  // rules POST /alarms uses. One query (the prefixes come from a short cache), no writes, no capture.
   async checkKnownEpcs(epcs: string[]): Promise<KnownEpcCheckResult[]> {
     const uniqueEpcs = [...new Set(epcs.map((epc) => this.normalizeEpc(epc)))];
-    const rows = await this.prisma.knownEpc.findMany({
-      where: { epc: { in: uniqueEpcs } },
-      select: { epc: true },
-    });
+    const [rows, ignoredEpcs] = await Promise.all([
+      this.prisma.knownEpc.findMany({
+        where: { epc: { in: uniqueEpcs } },
+        select: { epc: true },
+      }),
+      this.ignoredPrefixMatcher.findIgnoredEpcs(uniqueEpcs),
+    ]);
     const soldEpcs = new Set(rows.map((row) => row.epc));
 
-    return uniqueEpcs.map((epc) => ({ epc, sold: soldEpcs.has(epc) }));
+    return uniqueEpcs.map((epc) => ({ epc, sold: soldEpcs.has(epc), ignored: ignoredEpcs.has(epc) }));
   }
 
   async getEpcRecords(query: ListKnownEpcsQueryDto): Promise<PaginatedResponse<KnownEpc>> {
@@ -178,7 +188,7 @@ export class AntiTheftService {
   }
 
   private normalizeEpc(epc: string) {
-    const normalizedEpc = epc.replace(/\s/g, '').trim().toUpperCase();
+    const normalizedEpc = normalizeEpc(epc);
 
     if (!normalizedEpc) {
       throw new BadRequestException('EPC cannot be empty');

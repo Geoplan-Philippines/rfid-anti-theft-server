@@ -14,6 +14,7 @@ import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AntiTheftModule } from './modules/anti-theft/anti-theft.module';
 import { AlarmsModule } from './modules/alarms/alarms.module';
+import { IgnoredPrefixesModule } from './modules/ignored-prefixes/ignored-prefixes.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 import { StoresModule } from './modules/stores/stores.module';
 
@@ -26,6 +27,7 @@ import { StoresModule } from './modules/stores/stores.module';
     AuthModule,
     AntiTheftModule,
     AlarmsModule,
+    IgnoredPrefixesModule,
     TransactionsModule,
     StoresModule,
   ],

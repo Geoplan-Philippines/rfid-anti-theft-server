@@ -1,7 +1,8 @@
 # Check whether gate tags are sold
 
 Ask the MUJI EAS server which tags in one gate packet are sold, so the gate bridge can decide straight away whether
-the gate should sound. This route only reads the sold list. It writes nothing, raises no alarm and never asks the
+the gate should sound. This route only reads the sold list and the
+[ignored prefixes](ignored-prefixes-api.md). It writes nothing, raises no alarm and never asks the
 camera for a snapshot. Dashboard alarms still come from [`POST /api/v1/alarms`](gate-alarm-api.md).
 
 No `Authorization` header.
@@ -29,8 +30,8 @@ Always HTTP 200 on success:
   "message": "Success",
   "data": {
     "results": [
-      { "epc": "E28069950000AA039398B5EA", "sold": true },
-      { "epc": "3BE100003744AA2700000769", "sold": false }
+      { "epc": "E28069950000AA039398B5EA", "sold": true, "ignored": false },
+      { "epc": "3BE100003744AA2700000769", "sold": false, "ignored": false }
     ]
   }
 }
@@ -39,6 +40,8 @@ Always HTTP 200 on success:
 - One result per distinct EPC after normalizing, in the order each first appears in the request.
 - `sold` is true when the EPC is on the sold list (`known_epcs`), the same rule `POST /api/v1/alarms` uses to answer
   `ignored_sold`.
+- `ignored` is true when the EPC starts with an ignored prefix, the same rule `POST /api/v1/alarms` uses to answer
+  `ignored_prefix`. The gate stays silent for that tag, whatever `sold` says.
 
 ## What to do with the status
 

@@ -2,7 +2,7 @@
 
 This server records RFID tags sold at MUJI and decides which tags pass the gate.
 
-A cashier widget posts one sale to `POST /api/v1/transactions`. Every EPC in that sale is added to `known_epcs`. `known_epcs` is the sold list. A tag on that list passes the gate. Any other tag raises an alarm. A gate posts every tag it reads to `POST /api/v1/alarms`. A sold tag leaves no trace, and a tag that reads again inside `ALARM_COOLDOWN_SECONDS` does not raise a second alarm.
+A cashier widget posts one sale to `POST /api/v1/transactions`. Every EPC in that sale is added to `known_epcs`. `known_epcs` is the sold list. A tag on that list passes the gate. Any other tag raises an alarm. A gate posts every tag it reads to `POST /api/v1/alarms`. A sold tag leaves no trace, and a tag that reads again inside `ALARM_COOLDOWN_SECONDS` does not raise a second alarm. A tag whose EPC starts with an ignored prefix (another store's tag) is ignored completely.
 
 Dashboard reads of the sold list and of transactions require a JWT. The following machine-facing routes are open:
 
@@ -12,7 +12,7 @@ Dashboard reads of the sold list and of transactions require a JWT. The followin
 - `GET /api/v1/anti-theft/known-epcs`
 - `POST /api/v1/anti-theft/known-epcs/check`
 
-The widget contract is `docs/widget-api.md`. The gate contract is `docs/gate-alarm-api.md`. The store registry is `docs/stores-api.md`.
+The widget contract is `docs/widget-api.md`. The gate contract is `docs/gate-alarm-api.md`. The store registry is `docs/stores-api.md`. The ignored prefixes are `docs/ignored-prefixes-api.md`.
 
 A sale keeps the store code the till sent. The sales list and the sale detail add `storeName` and `registered` by matching that code against `stores` when they are read, after trimming and ignoring case. Registering or deleting a store relabels old sales without changing them.
 
@@ -73,6 +73,8 @@ There is no registration route. `bunx prisma db seed` creates the first user fro
 | GET, POST | `/api/v1/anti-theft/epcs` | JWT |
 | POST | `/api/v1/anti-theft/epcs/unsell` | Open, like sale submission |
 | GET, PATCH, DELETE | `/api/v1/anti-theft/epcs/:id` | JWT |
+| GET, POST | `/api/v1/anti-theft/ignored-prefixes` | JWT |
+| GET, PATCH, DELETE | `/api/v1/anti-theft/ignored-prefixes/:id` | JWT |
 | GET, POST | `/api/v1/stores` | JWT |
 | GET, PATCH, DELETE | `/api/v1/stores/:id` | JWT |
 | GET | `/uploads/*` | Open. Store photos and CCTV snapshots |
@@ -109,6 +111,7 @@ src/
     alarms/        gate alarms
     anti-theft/    known_epcs, the sold list
     auth/
+    ignored-prefixes/  EPC prefixes the gate ignores
     stores/        store registry and store photos
     transactions/  cashier sales
     users/

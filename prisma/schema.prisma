@@ -117,6 +117,18 @@ model Store {
   @@map("stores")
 }
 
+// EPC prefixes of other stores' tags. The gate ignores every EPC that starts with one; sales and the sold list never read this table. The migration also checks that prefix is non-empty uppercase hex.
+model IgnoredPrefix {
+  id                            String                    @id @default(uuid())
+  prefix                        String                    @unique
+  note                          String?
+
+  createdAt                     DateTime                  @default(now()) @map("created_at")
+  updatedAt                     DateTime                  @updatedAt @map("updated_at")
+
+  @@map("ignored_prefixes")
+}
+
 enum RoleEnum {
   SUPER_ADMIN
   ADMIN
